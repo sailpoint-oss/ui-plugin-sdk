@@ -2,8 +2,11 @@ import { createSDK } from '../src';
 import type {
 	CapabilityFlagKey,
 	ColorScheme,
+	PluginAssetId,
+	PluginAssetLoadResult,
 	PluginBrand,
 	PluginContext,
+	PluginStylesheetAsset,
 	RouteChangePayload,
 	SailPointPluginSDK,
 	ThemeContext,
@@ -182,6 +185,31 @@ describe('public context type contract', () => {
 			// @ts-expect-error unknown brand fields are not public.
 			const unsafeBrand: PluginBrand = { identity: 'internal' };
 			expect(unsafeBrand).toEqual({ identity: 'internal' });
+		} finally {
+			appShell.restore();
+		}
+	});
+
+	it('exports the assets namespace, descriptor, and id union', async () => {
+		const appShell = mockSdkContext({
+			assets: { icons: { url: 'https://assets.sailpoint.com/font-awesome.css' } }
+		});
+		const sdk: SailPointPluginSDK = createSDK({ targetOrigin: appShell.targetOrigin });
+
+		try {
+			const id: PluginAssetId = 'icons';
+			const descriptor: PluginStylesheetAsset | undefined = await sdk.assets.get(id);
+			expect(descriptor).toEqual({ url: 'https://assets.sailpoint.com/font-awesome.css' });
+
+			const result: PluginAssetLoadResult = await sdk.assets.load('fonts');
+			expect(result.loaded).toBe(false);
+			result.cleanup();
+
+			// @ts-expect-error id is the 'icons' | 'fonts' union; arbitrary strings are rejected.
+			await sdk.assets.get('scripts');
+			// @ts-expect-error the descriptor exposes only url today.
+			const unsafe: PluginStylesheetAsset = { url: 'https://assets.sailpoint.com/x.css', type: 'stylesheet' };
+			expect(unsafe.url).toContain('x.css');
 		} finally {
 			appShell.restore();
 		}

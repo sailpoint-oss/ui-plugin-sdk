@@ -195,6 +195,35 @@ export interface PluginContext {
 	brand?: PluginBrand;
 }
 
+/**
+ * Supported App Shell stylesheet asset keys. Addressed by key so a plugin can
+ * consume one without the other; there is no key for non-stylesheet assets.
+ */
+export type PluginAssetId = 'icons' | 'fonts';
+
+/**
+ * A validated stylesheet asset descriptor exposed by {@link SailPointPluginSDK.assets}.
+ *
+ * Only the `url` is published today. It is kept as an object rather than a bare
+ * string so later fields (such as `integrity` for Subresource Integrity, or
+ * `crossorigin`) can be added without a breaking change.
+ */
+export interface PluginStylesheetAsset {
+	url: string;
+}
+
+/**
+ * Result of {@link SailPointPluginSDK.assets.load}.
+ *
+ * `loaded` is `true` only when a stylesheet was inserted and its load event
+ * fired; it is `false` when App Shell omitted (or sent an invalid) asset, in
+ * which case nothing was inserted and `cleanup` is a no-op.
+ */
+export interface PluginAssetLoadResult {
+	loaded: boolean;
+	cleanup: () => void;
+}
+
 export interface TokenUpdatePayload {
 	token: string;
 }
@@ -262,6 +291,36 @@ export interface SailPointPluginSDK {
 	};
 	theme: {
 		getColorScheme(): ColorScheme | undefined;
+	};
+	/**
+	 * Optional App Shell icon and font stylesheets, when the host supplies them.
+	 *
+	 * Both methods wait for the SDK handshake. Absence is a valid, permanent
+	 * state (older host, disabled rollout, or an omitted key), so neither method
+	 * rejects for a missing asset.
+	 */
+	assets: {
+		/**
+		 * Resolves the validated stylesheet descriptor for `id`, or `undefined`
+		 * when App Shell omitted it or sent an invalid value. Descriptor only —
+		 * this never inserts or removes anything from the document.
+		 */
+		get(id: PluginAssetId): Promise<PluginStylesheetAsset | undefined>;
+		/**
+		 * Applies the asset to the plugin document by inserting a single
+		 * `<link rel="stylesheet">`.
+		 *
+		 * - Resolves only after the stylesheet's load event fires, so the plugin
+		 *   avoids a flash of unstyled content (FOUC).
+		 * - Rejects with {@link AssetLoadError} if a present, valid stylesheet
+		 *   fails to load (for example a 404 or a CSP block).
+		 * - Resolves with `loaded: false` and inserts nothing when the asset is
+		 *   omitted or invalid.
+		 * - Idempotent per `id`: calling it again does not append another element;
+		 *   it returns a handle for the already-inserted link.
+		 * - `cleanup()` removes the inserted element; a later `load(id)` re-inserts.
+		 */
+		load(id: PluginAssetId): Promise<PluginAssetLoadResult>;
 	};
 	navigation: {
 		/**

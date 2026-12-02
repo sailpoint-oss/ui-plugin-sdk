@@ -1,6 +1,6 @@
 import { InternalSailPointPluginSDK } from '../runtime/client';
 import { resolveTargetOrigin } from '../runtime/target-origin';
-import type { SailPointPluginSDK, SailPointPluginSDKConfig } from './types';
+import type { PluginAssetId, SailPointPluginSDK, SailPointPluginSDKConfig } from './types';
 
 export const createSDK = (config: SailPointPluginSDKConfig = {}): SailPointPluginSDK => {
 	const internalSDK = new InternalSailPointPluginSDK({
@@ -27,6 +27,10 @@ export const createSDK = (config: SailPointPluginSDKConfig = {}): SailPointPlugi
 		},
 		theme: {
 			getColorScheme: () => internalSDK.getColorScheme()
+		},
+		assets: {
+			get: (id: PluginAssetId) => internalSDK.getAsset(id),
+			load: (id: PluginAssetId) => internalSDK.loadAsset(id)
 		},
 		navigation: {
 			setRoute: (subPath: string) => internalSDK.setRoute(subPath)
