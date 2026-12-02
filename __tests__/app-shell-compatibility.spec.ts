@@ -549,3 +549,81 @@ describe('saas-sp-renderer contract compatibility', () => {
 		});
 	});
 });
+
+/**
+ * PLTUI-17590: the optional `assets` key is independently deployable from the
+ * SDK, so both directions must stay compatible — an older host that omits it and
+ * a newer host that sends it to an SDK build that already understands it.
+ */
+describe('saas-sp-renderer assets contract compatibility', () => {
+	const ASSETS_BASE = 'https://assets.sailpoint.com/cloud-ui-static-assets/perpetual/app-shell-assets/css';
+	const ASSETS_HASH = 'a'.repeat(64);
+	let driverSdk: ReturnType<typeof createSDK>;
+
+	const completeHandshake = (initPayload: unknown): void => {
+		const sourceWindow = new ContractSourceWindow();
+		const appShell = new ContractAppShell();
+		appShell.onMessage = message => {
+			if (message.type === MESSAGE_TYPES.SP_PLUGIN_READY_REQ) {
+				queueMicrotask(() => {
+					sourceWindow.emit(
+						appShellEnvelope(MESSAGE_TYPES.SP_PLUGIN_READY_RES, message.requestId as string, {
+							protocolVersion: COIP_PROTOCOL_VERSION
+						})
+					);
+					queueMicrotask(() => {
+						sourceWindow.emit(
+							appShellEnvelope(MESSAGE_TYPES.SP_AUTH_TOKEN_DELIVERY_REQ, 'token-delivery-assets', {
+								token: { accessToken: 'app-shell-token', refreshInterval: 300 }
+							})
+						);
+					});
+				});
+				return;
+			}
+
+			if (message.type === MESSAGE_TYPES.SP_AUTH_TOKEN_DELIVERY_RES) {
+				queueMicrotask(() => {
+					sourceWindow.emit(
+						appShellEnvelope(MESSAGE_TYPES.SP_PLUGIN_INIT_REQ, 'plugin-init-assets', initPayload)
+					);
+				});
+			}
+		};
+
+		driverSdk = createSDK({
+			parentWindow: appShell,
+			sourceWindow,
+			now: () => NOW,
+			requestTimeoutMs: 500
+		});
+	};
+
+	afterEach(() => {
+		document.head.querySelectorAll('link[rel="stylesheet"]').forEach(link => link.remove());
+	});
+
+	it('old host / new SDK: an init payload without assets resolves undefined and loads nothing', async () => {
+		completeHandshake({ ...APP_SHELL_INIT_PAYLOAD });
+		await driverSdk.getContext();
+
+		await expect(driverSdk.assets.get('icons')).resolves.toBeUndefined();
+		await expect(driverSdk.assets.get('fonts')).resolves.toBeUndefined();
+		await expect(driverSdk.assets.load('icons')).resolves.toMatchObject({ loaded: false });
+		expect(document.head.querySelectorAll('link[rel="stylesheet"]')).toHaveLength(0);
+	});
+
+	it('new host / SDK: an init payload with assets stays off PluginContext and is read via sdk.assets', async () => {
+		const assets = {
+			icons: { url: `${ASSETS_BASE}/font-awesome.${ASSETS_HASH}.css` },
+			fonts: { url: `${ASSETS_BASE}/fonts.${ASSETS_HASH}.css` }
+		};
+		completeHandshake({ ...APP_SHELL_INIT_PAYLOAD, assets });
+
+		const context = await driverSdk.getContext();
+		expect(context).not.toHaveProperty('assets');
+
+		await expect(driverSdk.assets.get('icons')).resolves.toEqual(assets.icons);
+		await expect(driverSdk.assets.get('fonts')).resolves.toEqual(assets.fonts);
+	});
+});

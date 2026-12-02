@@ -8,8 +8,10 @@ import type {
 import type {
 	ColorScheme,
 	PageContext,
+	PluginAssetId,
 	PluginBrand,
 	PluginContext,
+	PluginStylesheetAsset,
 	RouteChangePayload,
 	UserCapabilities,
 	ViewportUpdatePayload
@@ -104,6 +106,13 @@ export interface MockSdkContextOptions {
 	osColorScheme?: ColorScheme;
 	appShellColorScheme?: ColorScheme;
 	brand?: PluginBrand;
+	/**
+	 * Optional App Shell stylesheet assets, keyed by id, sent on the init
+	 * payload. Omit a key (or the whole option) to exercise the asset-omitted
+	 * path; `sdk.assets.get(id)` then resolves `undefined` and `load(id)`
+	 * resolves `{ loaded: false }`.
+	 */
+	assets?: Partial<Record<PluginAssetId, PluginStylesheetAsset>>;
 }
 
 export interface MockOutboundMessage {
@@ -161,7 +170,8 @@ export const mockSdkContext = (options: MockSdkContextOptions = {}): MockSdkCont
 	const initPayload = {
 		...suppliedContext,
 		...(options.appShellColorScheme !== undefined ? { colorScheme: options.appShellColorScheme } : {}),
-		...(brand !== undefined ? { brand } : {})
+		...(brand !== undefined ? { brand } : {}),
+		...(options.assets !== undefined ? { assets: options.assets } : {})
 	};
 	const messages: MockOutboundMessage[] = [];
 	const originalPostMessage = parentWindow.postMessage;

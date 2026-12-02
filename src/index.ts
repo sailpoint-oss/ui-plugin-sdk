@@ -9,9 +9,12 @@ export type {
 	CapabilityFlagKey,
 	ColorScheme,
 	PageContext,
+	PluginAssetId,
+	PluginAssetLoadResult,
 	PluginBrand,
 	PluginConfiguration,
 	PluginContext,
+	PluginStylesheetAsset,
 	RouteChangePayload,
 	SailPointPluginSDK,
 	SailPointPluginSDKConfig,
@@ -29,6 +32,7 @@ export type {
 	ViewportUpdatePayload
 } from './public/types';
 export { ApiError } from './public/api.error';
+export { AssetLoadError } from './public/asset.error';
 export { createSDK } from './public/create-sdk';
 
 export const VERSION = '0.0.0';
