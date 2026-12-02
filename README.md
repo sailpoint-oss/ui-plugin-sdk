@@ -81,6 +81,37 @@ With `useSpds: true`, the SDK validates the colors, supplies SPDS defaults for m
 
 The framework-neutral theme implementation is temporarily copied into this package. Maintainers can find its standalone exports, generated CSS contract, and removal instructions in [`src/design-system-theme/README.md`](./src/design-system-theme/README.md).
 
+### Shared App Shell Assets
+
+App Shell can share its tenant icon (Font Awesome) and font stylesheets with plugins so they match the host look and feel without bundling their own copies. `sdk.assets` exposes them by id (`'icons'` or `'fonts'`). Both methods wait for the SDK handshake, and a missing asset is a normal state — neither method rejects when the host omits one.
+
+- `assets.get(id)` resolves a descriptor (`{ url }`), or `undefined` when the host did not send that asset. It never changes the document.
+- `assets.load(id)` inserts a single `<link rel="stylesheet">` into the plugin document and resolves only after the stylesheet's `load` event fires, so there is no flash of unstyled content. It is idempotent per id, and the resolved `cleanup()` removes the inserted element.
+
+```typescript
+import { AssetLoadError, createSDK } from '@sailpoint/ui-plugin-sdk';
+
+const sdk = createSDK();
+
+const icons = await sdk.assets.get('icons');
+if (icons) {
+	// e.g. preconnect, or decide whether to load.
+}
+
+try {
+	const { loaded, cleanup } = await sdk.assets.load('icons');
+	if (loaded) {
+		// Font Awesome classes now render; call cleanup() on teardown.
+	}
+} catch (error) {
+	if (error instanceof AssetLoadError) {
+		// A present asset failed to load (e.g. a 404 or CSP block).
+	} else {
+		throw error;
+	}
+}
+```
+
 ### Handling API Errors
 
 Non-OK responses from `api.get` and `api.post` throw `ApiError`, which exposes the
@@ -237,6 +268,34 @@ appShell.emitViewportChange({ width: 1280, height: 720 });
 
 expect(onViewportChange).toHaveBeenCalledWith({ width: 1280, height: 720 });
 appShell.restore();
+```
+
+Pass `assets` to exercise the shared App Shell stylesheets. Supply a key to model
+the asset-present path (`sdk.assets.get(id)` resolves the descriptor) and omit it
+for the asset-omitted path (`get(id)` resolves `undefined`, `load(id)` resolves
+`{ loaded: false }`):
+
+```typescript
+const appShell = mockSdkContext({
+	assets: { icons: { url: 'https://assets.sailpoint.com/.../font-awesome.<hash>.css' } }
+});
+const sdk = createSDK({ targetOrigin: appShell.targetOrigin });
+
+expect(await sdk.assets.get('icons')).toEqual({
+	url: 'https://assets.sailpoint.com/.../font-awesome.<hash>.css'
+});
+expect(await sdk.assets.get('fonts')).toBeUndefined();
+appShell.restore();
+```
+
+`<link>` `load`/`error` events do not fire on their own in jsdom. To test
+`load(id)`, grab the inserted element from `document.head` and dispatch the event:
+
+```typescript
+const pending = sdk.assets.load('icons');
+await new Promise(resolve => setTimeout(resolve, 0));
+document.head.querySelector('link[rel="stylesheet"]')?.dispatchEvent(new Event('load'));
+expect((await pending).loaded).toBe(true);
 ```
 
 The mock also supports `emitTokenUpdate()`, responds to forced token refreshes,

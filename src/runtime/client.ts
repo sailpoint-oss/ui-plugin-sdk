@@ -4,8 +4,11 @@ import { ApiError } from '../public/api.error';
 import type {
 	ColorScheme,
 	PageContext,
+	PluginAssetId,
+	PluginAssetLoadResult,
 	PluginConfiguration,
 	PluginContext,
+	PluginStylesheetAsset,
 	RouteChangePayload,
 	SailPointPluginSDKConfig,
 	SlotContext,
@@ -20,6 +23,8 @@ import { AppearanceCoordinator } from './appearance';
 import { RuntimeEngine, RuntimeEngineError } from './engine';
 import { isRecord } from './engine.utils';
 import { extractSubPath } from './page-route';
+import type { PluginAssetMap } from './plugin-assets';
+import { PluginAssetLoader, projectPluginAssets } from './plugin-assets';
 import { projectPluginBrand } from './plugin-brand';
 import { registerWindowSailpointConfig } from './window-config';
 
@@ -247,6 +252,8 @@ export class InternalSailPointPluginSDK {
 	private currentToken: string | null = null;
 	private tokenRefreshInFlight: Promise<string> | null = null;
 	private pluginContext: PluginContext | null = null;
+	private pluginAssets: PluginAssetMap = {};
+	private assetLoader: PluginAssetLoader | null = null;
 	private tokenSubscriptionCleanup: (() => void) | null = null;
 	private colorSchemeSubscriptionCleanup: (() => void) | null = null;
 
@@ -369,6 +376,7 @@ export class InternalSailPointPluginSDK {
 			this.pluginContext = pluginContext;
 			if (isRecord(initRequest.payload)) {
 				this.appearance.applyHostColorScheme(initRequest.payload.colorScheme);
+				this.pluginAssets = projectPluginAssets(initRequest.payload.assets);
 			}
 			this.appearance.applyBranding(pluginContext.brand);
 			this.engine.respond(MESSAGE_TYPES.SP_PLUGIN_INIT_RES, initRequest.requestId, {
@@ -399,6 +407,36 @@ export class InternalSailPointPluginSDK {
 	 */
 	public getColorScheme(): ColorScheme | undefined {
 		return this.appearance.getColorScheme();
+	}
+
+	/**
+	 * Resolves the validated stylesheet descriptor for `id`, or `undefined` when
+	 * App Shell omitted it. Waits for the handshake; never touches the document.
+	 */
+	public async getAsset(id: PluginAssetId): Promise<PluginStylesheetAsset | undefined> {
+		await this.initialize();
+		return this.pluginAssets[id];
+	}
+
+	/**
+	 * Inserts the asset's stylesheet into the plugin document on demand. Waits
+	 * for the handshake; delegates DOM details, idempotency, and cleanup to the
+	 * loader. An omitted asset resolves `loaded: false` without inserting.
+	 */
+	public async loadAsset(id: PluginAssetId): Promise<PluginAssetLoadResult> {
+		await this.initialize();
+		return this.getAssetLoader().load(id);
+	}
+
+	private getAssetLoader(): PluginAssetLoader {
+		if (!this.assetLoader) {
+			this.assetLoader = new PluginAssetLoader(
+				this.pluginAssets,
+				typeof document === 'undefined' ? undefined : document
+			);
+		}
+
+		return this.assetLoader;
 	}
 
 	/**
